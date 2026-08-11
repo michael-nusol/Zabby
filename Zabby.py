@@ -48,6 +48,7 @@ attributes = propertyListFromPythonCollection({
 conn_succeeded = NSAttributedString.alloc().initWithString_attributes_("Connection Test Succeeded!", attributes)
 
 global prefs
+global prefs_recalculated
 
 def load_default_prefs():
     prefs = Namespace()
@@ -58,16 +59,26 @@ def load_default_prefs():
     prefs.false_alarm_delay = 30
     prefs.prob_severities = [4, 5]
     prefs.z_warn_threshold = 5
+    prefs.include_suppressed_problems = False
     prefs.alert_sound = f'{script_directory}/dohh.wav'
     prefs.victory_sound = f'{script_directory}/woohoo.mp3'
     prefs.webbrowser = 'firefox'
-    return prefs
+    # Values we re-calculate based on saved Preferences
+    prefs_recalculated = Namespace()
+    # problem.get 'suppressed' param possible values:
+    # None - returns all problems
+    # True - only returns Suppressed problems
+    # False - only returns UNsuppressed problems
+    # Need to use "None" when we want "All" else "False"
+    prefs_recalculated.suppressed_problems = False
+    return prefs, prefs_recalculated
 
 
 def load_prefs():
     # Load preferences from file
     global prefs
-    prefs = load_default_prefs()
+    global prefs_recalculated
+    prefs, prefs_recalculated = load_default_prefs()
     if os.path.isfile(prefs_fyle):
         try:
             with open(prefs_fyle, 'rb') as infyle:
@@ -77,13 +88,17 @@ def load_prefs():
                         if p in ['alert_sound', 'victory_sound'] and not os.path.isfile(getattr(prefs_from_fyle, p)):
                             # File not found; skip it and use default
                             pass
+                        elif p in ['include_suppressed_problems']:
+                            if getattr(prefs_from_fyle, p):
+                                # Set to "None" when pref is True
+                                prefs_recalculated.suppressed_problems = None
                         else:
                             setattr(prefs, p, getattr(prefs_from_fyle, p))
         except:
             print("Failed to load preferences")
             print(sys.exc_info[0])
             print(sys.exc_info[1])
-    return prefs
+    return prefs, prefs_recalculated
 
 
 def save_prefs():
@@ -97,7 +112,7 @@ def save_prefs():
 
 
 # # prefs need to be loaded here bc they are referenced in the below functions
-prefs = load_prefs()
+prefs, prefs_recalculated = load_prefs()
 
 
 def login_to_zabbix(url=prefs.zabbix_url, token=prefs.zabbix_token):
@@ -244,9 +259,18 @@ class ZabbixStatusMenu(rumps.App):
     def get_zabbix_values(self, idk=None):
         begin_count = self.num_problems + self.num_unsupported
         try:
-            # debug_probs = zabby.problem.get(severities=prob_severities, hostids=self.hostids)
+            # debug_probs = zabby.problem.get(severities=prefs.prob_severities, hostids=self.hostids,
+            #                                 suppressed=prefs_recalculated.suppressed_problems)
             # debug_probs_all = zabby.problem.get(hostids=self.hostids, recent=True)
-            probs = zabby.problem.get(severities=prefs.prob_severities, hostids=self.hostids, time_till=int(datetime.datetime.timestamp(datetime.datetime.now()) - prefs.false_alarm_delay), countOutput=True)
+            # Zabbix returns problems belonging to since-deactivated Triggers and Items, so
+            # First retrieve all "Monitored" Triggers currently in Alert status:
+            get_alert_trigs = zabby.trigger.get(monitored=True, filter={'value': 1}, output=['hostid'],
+                                                preservekeys=True)
+            # Then add it to filter
+            probs = zabby.problem.get(objectids=list(get_alert_trigs.keys()), severities=prefs.prob_severities,
+                                      hostids=self.hostids, suppressed=prefs_recalculated.suppressed_problems,
+                                      time_till=int(datetime.datetime.timestamp(datetime.datetime.now()) - prefs.false_alarm_delay),
+                                      countOutput=True)
             self.num_problems = int(probs)
         except:
             self.num_problems = -1
