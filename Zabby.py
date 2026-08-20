@@ -57,7 +57,9 @@ def load_default_prefs():
     prefs.zabbix_token = ""
     prefs.update_interval = 10
     prefs.false_alarm_delay = 30
-    prefs.prob_severities = [4, 5]
+    prefs.min_prob_severity = 4
+    prefs.prob_severities = list(range(prefs.min_prob_severity, 6))
+    #prefs.prob_severities = [4, 5]
     prefs.z_warn_threshold = 5
     prefs.include_suppressed_problems = False
     prefs.alert_sound = f'{script_directory}/dohh.wav'
@@ -154,10 +156,21 @@ class ZabbixStatusMenu(rumps.App):
         self.menu_items.append(self.menu_unsupported)
         self.menu_hosts = rumps.MenuItem(title_hosts % len(self.hostids))
         self.menu_items.append(self.menu_hosts)
+        self.menu_ps_all = rumps.MenuItem(title="All", callback=self.set_problem_severities)
+        self.menu_ps_one = rumps.MenuItem(title="1 - Information", callback=self.set_problem_severities)
+        self.menu_ps_two = rumps.MenuItem(title="2 - Warning", callback=self.set_problem_severities)
+        self.menu_ps_three = rumps.MenuItem(title="3 - Average", callback=self.set_problem_severities)
+        self.menu_ps_four = rumps.MenuItem(title="4 - High", callback=self.set_problem_severities)
+        self.menu_ps_five = rumps.MenuItem(title="5 - Disaster", callback=self.set_problem_severities)
+        self.min_severity_menu = [self.menu_ps_all, self.menu_ps_one, self.menu_ps_two,
+                                  self.menu_ps_three, self.menu_ps_four, self.menu_ps_five]
         self.menu_items.append({'Configure...':
-            [rumps.MenuItem('Connection', callback=self.config_connection_details)]})
+            [rumps.MenuItem('Connection', callback=self.config_connection_details),
+             {"Prob. Min Severity": self.min_severity_menu }
+             ]})
         # TODO - Add Config screens for remaining preferences
         self.menu=self.menu_items
+        self.set_problem_severities(None)
         # Test login, and log in
         if not test_login():
             # Bring up Connection config if login failed
@@ -165,6 +178,32 @@ class ZabbixStatusMenu(rumps.App):
         else:
             zabby = login_to_zabbix(url=prefs.zabbix_url, token=prefs.zabbix_token)
 
+    def set_problem_severities(self, min):
+        global prefs
+        # function runs when first loading but passes None
+        if min is not None:
+            # Set based on which menu item was selected
+            if min.title.startswith("All"):
+                prefs.min_prob_severity = 0
+            elif min.title.startswith("1"):
+                prefs.min_prob_severity = 1
+            elif min.title.startswith("2"):
+                prefs.min_prob_severity = 2
+            elif min.title.startswith("3"):
+                prefs.min_prob_severity = 3
+            elif min.title.startswith("4"):
+                prefs.min_prob_severity = 4
+            elif min.title.startswith("5"):
+                prefs.min_prob_severity = 5
+        prefs.prob_severities = list(range(prefs.min_prob_severity, 6))
+        # Set the checkmark where appropriate
+        self.menu_ps_all.state = 1 if prefs.min_prob_severity == 0 else 0
+        self.menu_ps_one.state = 1 if prefs.min_prob_severity == 1 else 0
+        self.menu_ps_two.state = 1 if prefs.min_prob_severity == 2 else 0
+        self.menu_ps_three.state = 1 if prefs.min_prob_severity == 3 else 0
+        self.menu_ps_four.state = 1 if prefs.min_prob_severity == 4 else 0
+        self.menu_ps_five.state = 1 if prefs.min_prob_severity == 5 else 0
+        save_prefs()
 
     def config_connection_details(self, idk=None):
         global prefs
